@@ -312,7 +312,7 @@ private fun ZenixInboxAndDirectHost(
         ZenixMainShell(
             currentUser = currentUserObj,
             rooms = roomInbox,
-            chatsContent = { innerMod ->
+            chatsContent = { _ ->
                 ZenixInboxScreen(
                     currentUserId = currentUserId,
                     currentUserName = currentUserObj.displayName,
@@ -327,8 +327,7 @@ private fun ZenixInboxAndDirectHost(
                         pickerFilter = ""
                         showNewChatPicker = true
                     },
-                    onSignOutClick = onSignOut,
-                    modifier = innerMod
+                    onSignOutClick = onSignOut
                 )
             },
             onRoomClick = { room ->
