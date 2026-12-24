@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,6 +89,7 @@ internal fun ZenixDirectChatScreen(
             .background(Color(0xFFF8FAFC))
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
     ) {
         Surface(
             color = Color.White,
@@ -223,13 +225,13 @@ internal fun ZenixDirectChatScreen(
 
         Surface(
             color = Color.White,
-            tonalElevation = 2.dp,
+            tonalElevation = 3.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
@@ -240,7 +242,7 @@ internal fun ZenixDirectChatScreen(
                     maxLines = 4,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
                     onClick = {
                         val trimmed = draft.trim()
