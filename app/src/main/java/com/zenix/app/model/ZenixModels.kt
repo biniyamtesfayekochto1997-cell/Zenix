@@ -49,6 +49,7 @@ data class ZenixMessage(
     val senderDisplayName: String = "",
     val senderUsername: String = "",
     val text: String = "",
+    val imageUrl: String = "",
     val timestampMs: Long = 0L,
     val isRead: Boolean = false,
     val isDelivered: Boolean = true
