@@ -2,6 +2,7 @@ package com.zenix.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -37,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +74,7 @@ internal fun ZenixDirectChatScreen(
         ?.takeIf { it.isNotEmpty() }
         ?: peerUser?.username?.trim()?.takeIf { it.isNotEmpty() }
         ?: peerUid.take(8)
+    val peerInitial = peerTitle.firstOrNull()?.uppercaseChar()?.toString() ?: "Z"
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -81,12 +85,12 @@ internal fun ZenixDirectChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color(0xFFF8FAFC))
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surface,
+            color = Color.White,
             tonalElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -97,21 +101,39 @@ internal fun ZenixDirectChatScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBackClick) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color(0xFF111827)
+                    )
                 }
-                Spacer(modifier = Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .background(Color(0xFFDCFCE7), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = peerInitial,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF15803D)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = peerTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF111827),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (peerUser?.isOnline == true) "online" else "direct chat",
+                        text = if (peerUser?.isOnline == true) "Online" else "Direct chat",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (peerUser?.isOnline == true) Color(0xFF16A34A) else Color(0xFF6B7280),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -140,17 +162,26 @@ internal fun ZenixDirectChatScreen(
                     horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
                 ) {
                     Surface(
-                        color = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(14.dp),
+                        color = if (isMine) Color(0xFFDCFCE7) else Color.White,
+                        shape = RoundedCornerShape(
+                            topStart = 14.dp,
+                            topEnd = 14.dp,
+                            bottomStart = if (isMine) 14.dp else 4.dp,
+                            bottomEnd = if (isMine) 4.dp else 14.dp
+                        ),
+                        tonalElevation = 1.dp,
                         modifier = Modifier.widthIn(max = 310.dp)
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             if (!isMine) {
                                 Text(
                                     text = liveSenderName,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = Color(0xFF15803D),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -158,10 +189,12 @@ internal fun ZenixDirectChatScreen(
                             if (msg.text.isNotBlank()) {
                                 Text(
                                     text = msg.text,
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFF111827)
                                 )
                             }
                             Row(
+                                modifier = Modifier.align(Alignment.End),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -170,14 +203,14 @@ internal fun ZenixDirectChatScreen(
                                     Text(
                                         text = tLabel,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = Color(0xFF6B7280)
                                     )
                                 }
                                 if (isMine) {
                                     Icon(
                                         imageVector = if (msg.isRead) Icons.Rounded.DoneAll else Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = if (msg.isRead) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        contentDescription = if (msg.isRead) "Read" else "Sent",
+                                        tint = if (msg.isRead) Color(0xFF16A34A) else Color(0xFF6B7280),
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -189,7 +222,7 @@ internal fun ZenixDirectChatScreen(
         }
 
         Surface(
-            color = MaterialTheme.colorScheme.surface,
+            color = Color.White,
             tonalElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -203,6 +236,7 @@ internal fun ZenixDirectChatScreen(
                     value = draft,
                     onValueChange = { draft = it },
                     placeholder = { Text("Message...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    shape = RoundedCornerShape(24.dp),
                     maxLines = 4,
                     modifier = Modifier.weight(1f)
                 )
@@ -220,7 +254,7 @@ internal fun ZenixDirectChatScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = "Send",
-                        tint = if (draft.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (draft.isNotBlank()) Color(0xFF16A34A) else Color(0xFF9CA3AF)
                     )
                 }
             }
