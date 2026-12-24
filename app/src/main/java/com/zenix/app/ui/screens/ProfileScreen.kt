@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,10 +21,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -53,11 +57,35 @@ private fun sanitizeUsernameInput(raw: String): String {
         .removePrefix("@")
         .lowercase()
         .replace(Regex("[^a-z0-9._]"), "")
+        .take(20)
 }
 
+private fun buildUsernameSuggestions(displayName: String, takenSet: Set<String>): List<String> {
+    val base = displayName
+        .lowercase()
+        .replace(Regex("[^a-z0-9]"), "")
+        .take(12)
+        .ifBlank { "zenix" }
+
+    val candidates = listOf(
+        base,
+        "${base}_z",
+        "${base}.zenix",
+        "${base}01",
+        "im_$base"
+    ).map { sanitizeUsernameInput(it) }
+        .filter { it.length >= 3 }
+        .distinct()
+
+    val available = candidates.filterNot { takenSet.contains(it) }
+    return if (available.isNotEmpty()) available.take(3) else candidates.take(3)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProfileScreen(
     currentUser: ZenixUser,
+    takenUsernames: Set<String> = emptySet(),
     onToggleTwoFactor: (Boolean) -> Unit,
     onToggleReadReceipts: (Boolean) -> Unit,
     onSaveUsername: (String) -> Unit = {},
@@ -78,8 +106,22 @@ internal fun ProfileScreen(
     }
 
     val cleanDisplayName = currentUser.displayName.trim().ifBlank { "Zenix User" }
-    val activeUsername = currentUser.username.trim().removePrefix("@")
+    val activeUsername = sanitizeUsernameInput(currentUser.username)
     val initialChar = cleanDisplayName.firstOrNull()?.uppercaseChar()?.toString() ?: "Z"
+
+    val normalizedDraft = sanitizeUsernameInput(usernameDraft)
+    val otherTaken = remember(takenUsernames, activeUsername) {
+        takenUsernames.map { sanitizeUsernameInput(it) }
+            .filter { it.isNotBlank() && it != activeUsername }
+            .toSet()
+    }
+    val isTakenByOther = normalizedDraft.isNotBlank() && otherTaken.contains(normalizedDraft)
+    val isTooShort = normalizedDraft.isNotEmpty() && normalizedDraft.length < 3
+    val canSave = normalizedDraft.length >= 3 && !isTakenByOther
+
+    val suggestions = remember(cleanDisplayName, otherTaken) {
+        buildUsernameSuggestions(cleanDisplayName, otherTaken)
+    }
 
     Column(
         modifier = modifier
@@ -173,23 +215,71 @@ internal fun ProfileScreen(
                         usernameSavedNotice = false
                     },
                     singleLine = true,
+                    isError = isTakenByOther || isTooShort,
                     prefix = { Text("@") },
                     placeholder = { Text("your_username") },
                     supportingText = {
-                        Text(
-                            text = "Use letters, numbers, _ or . (others find you by @username)",
-                            color = Color(0xFF6B7280)
-                        )
+                        when {
+                            isTakenByOther -> Text(
+                                text = "@$normalizedDraft is already taken",
+                                color = Color(0xFFDC2626)
+                            )
+                            isTooShort -> Text(
+                                text = "At least 3 characters required",
+                                color = Color(0xFFDC2626)
+                            )
+                            normalizedDraft.isNotBlank() -> Text(
+                                text = "@$normalizedDraft is available",
+                                color = Color(0xFF16A34A)
+                            )
+                            else -> Text(
+                                text = "Choose a unique username or tap a suggestion below",
+                                color = Color(0xFF6B7280)
+                            )
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    suggestions.forEach { suggestion ->
+                        AssistChip(
+                            onClick = {
+                                usernameDraft = suggestion
+                                usernameSavedNotice = false
+                            },
+                            label = { Text("@$suggestion") }
+                        )
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (usernameSavedNotice) {
+                    if (isTakenByOther) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = Color(0xFFDC2626),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Already taken",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFDC2626),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else if (usernameSavedNotice) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -213,12 +303,13 @@ internal fun ProfileScreen(
 
                     Button(
                         onClick = {
-                            val clean = sanitizeUsernameInput(usernameDraft)
-                            usernameDraft = clean
-                            onSaveUsername(clean)
-                            usernameSavedNotice = true
+                            if (canSave) {
+                                usernameDraft = normalizedDraft
+                                onSaveUsername(normalizedDraft)
+                                usernameSavedNotice = true
+                            }
                         },
-                        enabled = sanitizeUsernameInput(usernameDraft).isNotBlank(),
+                        enabled = canSave,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
                         shape = RoundedCornerShape(10.dp)
                     ) {
