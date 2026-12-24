@@ -47,6 +47,7 @@ import com.zenix.app.model.ZenixMessage
 import com.zenix.app.model.ZenixUser
 import com.zenix.app.ui.ZenixDirectChatScreen
 import com.zenix.app.ui.ZenixInboxScreen
+import com.zenix.app.ui.screens.ZenixMainShell
 import kotlinx.coroutines.delay
 
 private fun directChatIdForPair(uidA: String, uidB: String): String {
@@ -143,6 +144,13 @@ private fun ZenixInboxAndDirectHost(
                         val peer = participants.firstOrNull { it != currentUserId }.orEmpty()
                         if (peer.isBlank()) return@mapNotNull null
 
+                        val kindRaw = (d["kind"] as? String).orEmpty()
+                        val resolvedKind = when (kindRaw.uppercase()) {
+                            ChatKind.GROUP.name -> ChatKind.GROUP
+                            ChatKind.CHANNEL.name -> ChatKind.CHANNEL
+                            else -> ChatKind.DIRECT
+                        }
+
                         val tsMs = (d["updatedAt"] as? Timestamp)?.toDate()?.time
                             ?: (d["lastMessageTimestampMs"] as? Number)?.toLong()
                             ?: 0L
@@ -155,11 +163,18 @@ private fun ZenixInboxAndDirectHost(
                         @Suppress("UNCHECKED_CAST")
                         val mutedBy = (d["mutedBy"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
 
+                        val roomTitle = (d["title"] as? String).orEmpty()
+                            .ifBlank { (d["name"] as? String).orEmpty() }
+                            .ifBlank { usersByUid[peer]?.displayName.orEmpty() }
+
                         ZenixInboxItem(
+                            id = doc.id,
                             chatId = doc.id,
                             peerUid = peer,
-                            kind = ChatKind.DIRECT,
+                            displayName = roomTitle,
+                            kind = resolvedKind,
                             lastMessageText = (d["lastMessageText"] as? String).orEmpty(),
+                            lastMessage = (d["lastMessageText"] as? String).orEmpty(),
                             lastMessageSenderId = (d["lastMessageSenderId"] as? String).orEmpty(),
                             lastMessageTimestampMs = tsMs,
                             unreadCount = if (activeChatId == doc.id) 0 else unread,
@@ -290,21 +305,59 @@ private fun ZenixInboxAndDirectHost(
             onSendMessage = { sendDirectMessage(it) }
         )
     } else {
-        ZenixInboxScreen(
-            currentUserId = currentUserId,
-            currentUserName = usersByUid[currentUserId]?.displayName.orEmpty(),
-            inboxItems = inboxList.toList(),
-            usersByUid = usersByUid.toMap(),
-            lastMessageReadByPeer = lastMessageReadByPeer.toMap(),
-            onOpenDirectChat = { peerId, cId ->
-                activePeerUid = peerId
-                activeChatId = cId
+        val currentUserObj = usersByUid[currentUserId] ?: ZenixUser(uid = currentUserId)
+        val directInbox = inboxList.filter { it.kind == ChatKind.DIRECT }
+        val roomInbox = inboxList.filter { it.kind == ChatKind.GROUP || it.kind == ChatKind.CHANNEL }
+
+        ZenixMainShell(
+            currentUser = currentUserObj,
+            rooms = roomInbox,
+            chatsContent = { innerMod ->
+                ZenixInboxScreen(
+                    currentUserId = currentUserId,
+                    currentUserName = currentUserObj.displayName,
+                    inboxItems = directInbox,
+                    usersByUid = usersByUid.toMap(),
+                    lastMessageReadByPeer = lastMessageReadByPeer.toMap(),
+                    onOpenDirectChat = { peerId, cId ->
+                        activePeerUid = peerId
+                        activeChatId = cId
+                    },
+                    onNewDirectChatClick = {
+                        pickerFilter = ""
+                        showNewChatPicker = true
+                    },
+                    onSignOutClick = onSignOut,
+                    modifier = innerMod
+                )
             },
-            onNewDirectChatClick = {
+            onRoomClick = { room ->
+                if (room.peerUid.isNotBlank() && room.peerUid != currentUserId) {
+                    activePeerUid = room.peerUid
+                    activeChatId = room.chatId
+                }
+            },
+            onCreateRoomClick = {
                 pickerFilter = ""
                 showNewChatPicker = true
             },
-            onSignOutClick = onSignOut
+            onToggleTwoFactor = { enabled ->
+                if (currentUserId.isNotBlank()) {
+                    db.collection("users").document(currentUserId).set(
+                        mapOf("twoFactorEnabled" to enabled),
+                        SetOptions.merge()
+                    )
+                }
+            },
+            onToggleReadReceipts = { enabled ->
+                if (currentUserId.isNotBlank()) {
+                    db.collection("users").document(currentUserId).set(
+                        mapOf("readReceiptsEnabled" to enabled),
+                        SetOptions.merge()
+                    )
+                }
+            },
+            onSignOut = onSignOut
         )
     }
 
