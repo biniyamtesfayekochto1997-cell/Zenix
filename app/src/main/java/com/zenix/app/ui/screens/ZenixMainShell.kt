@@ -20,11 +20,13 @@ import com.zenix.app.ui.components.ZenixTab
 fun ZenixMainShell(
     currentUser: ZenixUser,
     rooms: List<ZenixInboxItem>,
+    takenUsernames: Set<String> = emptySet(),
     chatsContent: @Composable (Modifier) -> Unit,
     onRoomClick: (ZenixInboxItem) -> Unit,
     onCreateRoomClick: (ChatKind) -> Unit,
     onToggleTwoFactor: (Boolean) -> Unit,
     onToggleReadReceipts: (Boolean) -> Unit,
+    onSaveUsername: (String) -> Unit = {},
     onSignOut: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(ZenixTab.CHATS) }
@@ -66,9 +68,11 @@ fun ZenixMainShell(
                 }
                 ZenixTab.PROFILE -> {
                     ProfileScreen(
-                        user = currentUser,
+                        currentUser = currentUser,
+                        takenUsernames = takenUsernames,
                         onToggleTwoFactor = onToggleTwoFactor,
                         onToggleReadReceipts = onToggleReadReceipts,
+                        onSaveUsername = onSaveUsername,
                         onSignOut = onSignOut
                     )
                 }
