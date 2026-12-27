@@ -55,6 +55,14 @@ private fun directChatIdForPair(uidA: String, uidB: String): String {
     return "dm_${sorted[0]}_${sorted[1]}"
 }
 
+private fun normalizeUsernameValue(raw: String): String {
+    return raw.trim()
+        .removePrefix("@")
+        .lowercase()
+        .replace(Regex("[^a-z0-9._]"), "")
+        .take(20)
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,12 +122,14 @@ private fun ZenixInboxAndDirectHost(
                     val d = doc.data.orEmpty()
                     val uid = doc.id
                     val email = (d["email"] as? String).orEmpty()
+                    val cleanUsername = normalizeUsernameValue((d["username"] as? String).orEmpty())
                     val displayName = (d["displayName"] as? String).orEmpty()
-                        .ifBlank { email.substringBefore("@") }
+                        .ifBlank { cleanUsername }
+                        .ifBlank { "Zenix User" }
                     usersByUid[uid] = ZenixUser(
                         uid = uid,
                         displayName = displayName,
-                        username = (d["username"] as? String).orEmpty(),
+                        username = cleanUsername,
                         email = email,
                         bio = (d["bio"] as? String).orEmpty(),
                         isOnline = (d["isOnline"] as? Boolean) ?: false,
@@ -163,9 +173,13 @@ private fun ZenixInboxAndDirectHost(
                         @Suppress("UNCHECKED_CAST")
                         val mutedBy = (d["mutedBy"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
 
+                        val peerUser = usersByUid[peer]
+                        val peerLabel = peerUser?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: peerUser?.username?.trim()?.takeIf { it.isNotEmpty() }?.let { "@$it" }
+                            ?: "Zenix User"
                         val roomTitle = (d["title"] as? String).orEmpty()
                             .ifBlank { (d["name"] as? String).orEmpty() }
-                            .ifBlank { usersByUid[peer]?.displayName.orEmpty() }
+                            .ifBlank { peerLabel }
 
                         ZenixInboxItem(
                             id = doc.id,
@@ -308,10 +322,14 @@ private fun ZenixInboxAndDirectHost(
         val currentUserObj = usersByUid[currentUserId] ?: ZenixUser(uid = currentUserId)
         val directInbox = inboxList.filter { it.kind == ChatKind.DIRECT }
         val roomInbox = inboxList.filter { it.kind == ChatKind.GROUP || it.kind == ChatKind.CHANNEL }
+        val takenUsernamesSet = remember(usersByUid.values.map { it.username }) {
+            usersByUid.values.mapNotNull { normalizeUsernameValue(it.username).takeIf { u -> u.isNotBlank() } }.toSet()
+        }
 
         ZenixMainShell(
             currentUser = currentUserObj,
             rooms = roomInbox,
+            takenUsernames = takenUsernamesSet,
             chatsContent = { _ ->
                 ZenixInboxScreen(
                     currentUserId = currentUserId,
@@ -356,6 +374,18 @@ private fun ZenixInboxAndDirectHost(
                     )
                 }
             },
+            onSaveUsername = { newUsername ->
+                val cleanUser = normalizeUsernameValue(newUsername)
+                if (currentUserId.isNotBlank() && cleanUser.length >= 3) {
+                    usersByUid[currentUserId]?.let { existing ->
+                        usersByUid[currentUserId] = existing.copy(username = cleanUser)
+                    }
+                    db.collection("users").document(currentUserId).set(
+                        mapOf("username" to cleanUser),
+                        SetOptions.merge()
+                    )
+                }
+            },
             onSignOut = onSignOut
         )
     }
@@ -364,10 +394,9 @@ private fun ZenixInboxAndDirectHost(
         val candidates = usersByUid.values
             .filter { it.uid.isNotBlank() && it.uid != currentUserId }
             .filter { u ->
-                val f = pickerFilter.trim().lowercase()
+                val f = pickerFilter.trim().lowercase().removePrefix("@")
                 f.isBlank() ||
                     u.displayName.lowercase().contains(f) ||
-                    u.email.lowercase().contains(f) ||
                     u.username.lowercase().contains(f)
             }
 
@@ -379,12 +408,14 @@ private fun ZenixInboxAndDirectHost(
                     OutlinedTextField(
                         value = pickerFilter,
                         onValueChange = { pickerFilter = it },
-                        placeholder = { Text("Search user...") },
+                        placeholder = { Text("Search @username or name...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
                         items(candidates, key = { it.uid }) { user ->
+                            val cleanName = user.displayName.trim().ifBlank { "Zenix User" }
+                            val cleanHandle = normalizeUsernameValue(user.username)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -396,13 +427,13 @@ private fun ZenixInboxAndDirectHost(
                             ) {
                                 Column {
                                     Text(
-                                        text = user.displayName.ifBlank { user.email },
+                                        text = cleanName,
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    if (user.email.isNotBlank()) {
+                                    if (cleanHandle.isNotBlank()) {
                                         Text(
-                                            text = user.email,
+                                            text = "@$cleanHandle",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
