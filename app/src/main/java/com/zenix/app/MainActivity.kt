@@ -63,6 +63,15 @@ private fun normalizeUsernameValue(raw: String): String {
         .take(20)
 }
 
+private fun extractUnreadForUser(rawMap: Map<*, *>?, targetUid: String): Int {
+    if (rawMap == null || targetUid.isBlank()) return 0
+    val directVal = rawMap[targetUid]
+    if (directVal is Number) return directVal.toInt().coerceAtLeast(0)
+    val matchedEntry = rawMap.entries.firstOrNull { it.key?.toString() == targetUid }
+    val num = matchedEntry?.value as? Number
+    return (num?.toInt() ?: 0).coerceAtLeast(0)
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -164,10 +173,9 @@ private fun ZenixInboxAndDirectHost(
                         val tsMs = (d["updatedAt"] as? Timestamp)?.toDate()?.time
                             ?: (d["lastMessageTimestampMs"] as? Number)?.toLong()
                             ?: 0L
-                        @Suppress("UNCHECKED_CAST")
-                        val unreadMap = (d["unreadBy"] as? Map<*, *>)
-                        val unread = ((unreadMap?.get(currentUserId) as? Number)?.toInt() ?: 0)
-                            .coerceAtLeast(0)
+                        val unreadMap = d["unreadBy"] as? Map<*, *>
+                        val unread = extractUnreadForUser(unreadMap, currentUserId)
+
                         @Suppress("UNCHECKED_CAST")
                         val pinnedBy = (d["pinnedBy"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
                         @Suppress("UNCHECKED_CAST")
@@ -202,8 +210,9 @@ private fun ZenixInboxAndDirectHost(
             }
     }
 
-    LaunchedEffect(currentUserId, activeChatId) {
+    LaunchedEffect(currentUserId, activeChatId, activePeerUid) {
         val chatId = activeChatId ?: return@LaunchedEffect
+        val peerId = activePeerUid ?: return@LaunchedEffect
         if (currentUserId.isBlank()) return@LaunchedEffect
 
         db.collection("chats").document(chatId).set(
@@ -230,7 +239,7 @@ private fun ZenixInboxAndDirectHost(
                             ?: (d["createdAt"] as? Timestamp)?.toDate()?.time
                             ?: 0L
                         val isReadByPeer = if (senderId == currentUserId) {
-                            readBy.any { it.isNotBlank() && it != currentUserId }
+                            peerId.isNotBlank() && readBy.contains(peerId)
                         } else {
                             readBy.contains(currentUserId)
                         }
