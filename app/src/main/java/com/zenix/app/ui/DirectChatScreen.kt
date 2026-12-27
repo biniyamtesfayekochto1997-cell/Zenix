@@ -1,11 +1,13 @@
 package com.zenix.app.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -86,6 +88,7 @@ import kotlinx.coroutines.delay
 
 private const val MAX_PHOTOS_PER_SEND = 6
 private const val MAX_VOICE_SECONDS = 90
+private const val MAX_PHOTO_BASE64_CHARS = 420_000
 
 private fun formatChatBubbleTime(ms: Long): String {
     if (ms <= 0L) return ""
@@ -132,29 +135,34 @@ private fun encodeUriToCompactBase64(context: android.content.Context, uri: Uri)
     return runCatching {
         val inputStream = context.contentResolver.openInputStream(uri) ?: return null
         val original = inputStream.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return null
-        val maxDim = 1024
-        val ratio = minOf(
-            maxDim.toFloat() / original.width.coerceAtLeast(1),
-            maxDim.toFloat() / original.height.coerceAtLeast(1),
-            1f
-        )
-        val targetW = (original.width * ratio).toInt().coerceAtLeast(1)
-        val targetH = (original.height * ratio).toInt().coerceAtLeast(1)
-        val scaled = if (ratio < 1f) {
-            android.graphics.Bitmap.createScaledBitmap(original, targetW, targetH, true)
-        } else {
-            original
+        var maxDim = 768
+        var quality = 65
+        var encoded: String? = null
+
+        repeat(4) {
+            val ratio = minOf(
+                maxDim.toFloat() / original.width.coerceAtLeast(1),
+                maxDim.toFloat() / original.height.coerceAtLeast(1),
+                1f
+            )
+            val targetW = (original.width * ratio).toInt().coerceAtLeast(1)
+            val targetH = (original.height * ratio).toInt().coerceAtLeast(1)
+            val scaled = if (ratio < 1f) {
+                android.graphics.Bitmap.createScaledBitmap(original, targetW, targetH, true)
+            } else {
+                original
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+            val candidate = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            if (candidate.length <= MAX_PHOTO_BASE64_CHARS) {
+                encoded = candidate
+                return@repeat
+            }
+            maxDim = (maxDim * 0.72f).toInt().coerceAtLeast(320)
+            quality = (quality - 12).coerceAtLeast(35)
         }
-        val out = ByteArrayOutputStream()
-        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, out)
-        val bytes = out.toByteArray()
-        if (bytes.size > 900_000) {
-            val tightOut = ByteArrayOutputStream()
-            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 55, tightOut)
-            Base64.encodeToString(tightOut.toByteArray(), Base64.NO_WRAP)
-        } else {
-            Base64.encodeToString(bytes, Base64.NO_WRAP)
-        }
+        encoded
     }.getOrNull()
 }
 
@@ -162,7 +170,7 @@ private fun encodeAudioFileToBase64(file: File): String? {
     if (!file.exists() || file.length() <= 0L) return null
     return runCatching {
         val bytes = file.readBytes()
-        if (bytes.size > 950_000) null else Base64.encodeToString(bytes, Base64.NO_WRAP)
+        if (bytes.size > 650_000) null else Base64.encodeToString(bytes, Base64.NO_WRAP)
     }.getOrNull()
 }
 
@@ -238,6 +246,16 @@ internal fun ZenixDirectChatScreen(
         recordFile = null
     }
 
+    fun openAppSettingsForPermissions() {
+        runCatching {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
     fun startRecordingInternal() {
         if (isRecording) return
         stopPlayer()
@@ -302,7 +320,8 @@ internal fun ZenixDirectChatScreen(
         if (granted) {
             startRecordingInternal()
         } else {
-            mediaNotice = "Microphone permission is required for voice notes"
+            mediaNotice = "Mic permission denied — tap mic again to open App Settings"
+            openAppSettingsForPermissions()
         }
     }
 
@@ -321,7 +340,7 @@ internal fun ZenixDirectChatScreen(
         if (encodedList.isNotEmpty()) {
             onSendPhotos(encodedList)
         } else {
-            mediaNotice = "Could not load selected photo(s)"
+            mediaNotice = "Could not process selected photo(s)"
         }
     }
 
@@ -340,7 +359,7 @@ internal fun ZenixDirectChatScreen(
         if (encodedList.isNotEmpty()) {
             onSendPhotos(encodedList)
         } else {
-            mediaNotice = "Could not load selected photo(s)"
+            mediaNotice = "Could not process selected photo(s)"
         }
     }
 
@@ -532,6 +551,12 @@ internal fun ZenixDirectChatScreen(
                                         .height(190.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable { fullScreenImageRaw = msg.imageUrl }
+                                )
+                            } else if (msg.imageUrl.isNotBlank()) {
+                                Text(
+                                    text = "Photo attachment",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF6B7280)
                                 )
                             }
 
