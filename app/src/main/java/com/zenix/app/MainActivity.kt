@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -55,7 +56,6 @@ import com.zenix.app.model.ZenixUser
 import com.zenix.app.ui.ZenixDirectChatScreen
 import com.zenix.app.ui.ZenixInboxScreen
 import com.zenix.app.ui.screens.ZenixMainShell
-import kotlinx.coroutines.delay
 
 private fun directChatIdForPair(uidA: String, uidB: String): String {
     val sorted = listOf(uidA.trim(), uidB.trim()).sorted()
@@ -146,145 +146,157 @@ private fun ZenixInboxAndDirectHost(
     var showNewChatPicker by remember(currentUserId) { mutableStateOf(false) }
     var pickerFilter by remember(currentUserId) { mutableStateOf("") }
 
-    LaunchedEffect(currentUserId) {
-        if (currentUserId.isBlank()) return@LaunchedEffect
-        db.collection("users").limit(200).addSnapshotListener { snap, _ ->
-            if (snap != null) {
-                usersByUid.clear()
-                snap.documents.forEach { doc ->
-                    val d = doc.data.orEmpty()
-                    val uid = doc.id
-                    val email = (d["email"] as? String).orEmpty()
-                    val cleanUsername = normalizeUsernameValue((d["username"] as? String).orEmpty())
-                    val displayName = (d["displayName"] as? String).orEmpty()
-                        .ifBlank { cleanUsername }
-                        .ifBlank { "Zenix User" }
-                    usersByUid[uid] = ZenixUser(
-                        uid = uid,
-                        displayName = displayName,
-                        username = cleanUsername,
-                        email = email,
-                        bio = (d["bio"] as? String).orEmpty(),
-                        isOnline = (d["isOnline"] as? Boolean) ?: false,
-                        twoFactorEnabled = (d["twoFactorEnabled"] as? Boolean) ?: false,
-                        twoFactorCode = (d["twoFactorCode"] as? String).orEmpty(),
-                        readReceiptsEnabled = (d["readReceiptsEnabled"] as? Boolean) ?: true
-                    )
-                }
-            }
-        }
-
-        db.collection("chats").whereArrayContains("participants", currentUserId)
-            .addSnapshotListener { snap, _ ->
+    DisposableEffect(currentUserId) {
+        if (currentUserId.isBlank()) {
+            onDispose { }
+        } else {
+            val usersReg = db.collection("users").limit(200).addSnapshotListener { snap, _ ->
                 if (snap != null) {
-                    val items = snap.documents.mapNotNull { doc ->
+                    usersByUid.clear()
+                    snap.documents.forEach { doc ->
                         val d = doc.data.orEmpty()
-                        @Suppress("UNCHECKED_CAST")
-                        val participants = (d["participants"] as? List<*>)
-                            ?.mapNotNull { it?.toString()?.trim() }
-                            ?.filter { it.isNotEmpty() }
-                            .orEmpty()
-                        val peer = participants.firstOrNull { it != currentUserId }.orEmpty()
-                        if (peer.isBlank()) return@mapNotNull null
-
-                        val kindRaw = (d["kind"] as? String).orEmpty()
-                        val resolvedKind = when (kindRaw.uppercase()) {
-                            ChatKind.GROUP.name -> ChatKind.GROUP
-                            ChatKind.CHANNEL.name -> ChatKind.CHANNEL
-                            else -> ChatKind.DIRECT
-                        }
-
-                        val tsMs = (d["updatedAt"] as? Timestamp)?.toDate()?.time
-                            ?: (d["lastMessageTimestampMs"] as? Number)?.toLong()
-                            ?: 0L
-                        val unreadMap = d["unreadBy"] as? Map<*, *>
-                        val unread = extractUnreadForUser(unreadMap, currentUserId)
-
-                        @Suppress("UNCHECKED_CAST")
-                        val pinnedBy = (d["pinnedBy"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
-                        @Suppress("UNCHECKED_CAST")
-                        val mutedBy = (d["mutedBy"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
-
-                        val peerUser = usersByUid[peer]
-                        val peerLabel = peerUser?.displayName?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: peerUser?.username?.trim()?.takeIf { it.isNotEmpty() }?.let { "@$it" }
-                            ?: "Zenix User"
-                        val roomTitle = (d["title"] as? String).orEmpty()
-                            .ifBlank { (d["name"] as? String).orEmpty() }
-                            .ifBlank { peerLabel }
-
-                        ZenixInboxItem(
-                            id = doc.id,
-                            chatId = doc.id,
-                            peerUid = peer,
-                            displayName = roomTitle,
-                            kind = resolvedKind,
-                            lastMessageText = (d["lastMessageText"] as? String).orEmpty(),
-                            lastMessage = (d["lastMessageText"] as? String).orEmpty(),
-                            lastMessageSenderId = (d["lastMessageSenderId"] as? String).orEmpty(),
-                            lastMessageTimestampMs = tsMs,
-                            unreadCount = if (activeChatId == doc.id) 0 else unread,
-                            isPinned = pinnedBy.contains(currentUserId),
-                            isMuted = mutedBy.contains(currentUserId)
+                        val uid = doc.id
+                        val email = (d["email"] as? String).orEmpty()
+                        val cleanUsername = normalizeUsernameValue((d["username"] as? String).orEmpty())
+                        val displayName = (d["displayName"] as? String).orEmpty()
+                            .ifBlank { cleanUsername }
+                            .ifBlank { "Zenix User" }
+                        usersByUid[uid] = ZenixUser(
+                            uid = uid,
+                            displayName = displayName,
+                            username = cleanUsername,
+                            email = email,
+                            bio = (d["bio"] as? String).orEmpty(),
+                            isOnline = (d["isOnline"] as? Boolean) ?: false,
+                            twoFactorEnabled = (d["twoFactorEnabled"] as? Boolean) ?: false,
+                            twoFactorCode = (d["twoFactorCode"] as? String).orEmpty(),
+                            readReceiptsEnabled = (d["readReceiptsEnabled"] as? Boolean) ?: true
                         )
                     }
-                    inboxList.clear()
-                    inboxList.addAll(items)
                 }
             }
-    }
 
-    LaunchedEffect(currentUserId, activeChatId, activePeerUid) {
-        val chatId = activeChatId ?: return@LaunchedEffect
-        val peerId = activePeerUid ?: return@LaunchedEffect
-        if (currentUserId.isBlank()) return@LaunchedEffect
+            val chatsReg = db.collection("chats").whereArrayContains("participants", currentUserId)
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null) {
+                        val items = snap.documents.mapNotNull { doc ->
+                            val d = doc.data.orEmpty()
+                            @Suppress("UNCHECKED_CAST")
+                            val participants = (d["participants"] as? List<*>)
+                                ?.mapNotNull { it?.toString()?.trim() }
+                                ?.filter { it.isNotEmpty() }
+                                .orEmpty()
+                            val peer = participants.firstOrNull { it != currentUserId }.orEmpty()
+                            if (peer.isBlank()) return@mapNotNull null
 
-        db.collection("chats").document(chatId).set(
-            mapOf("unreadBy.$currentUserId" to 0),
-            SetOptions.merge()
-        )
+                            val kindRaw = (d["kind"] as? String).orEmpty()
+                            val resolvedKind = when (kindRaw.uppercase()) {
+                                ChatKind.GROUP.name -> ChatKind.GROUP
+                                ChatKind.CHANNEL.name -> ChatKind.CHANNEL
+                                else -> ChatKind.DIRECT
+                            }
 
-        val reg = db.collection("chats").document(chatId).collection("messages")
-            .orderBy("timestampMs", Query.Direction.ASCENDING)
-            .addSnapshotListener { snap, _ ->
-                if (snap != null) {
-                    val msgs = snap.documents.map { doc ->
-                        val d = doc.data.orEmpty()
-                        val senderId = (d["senderId"] as? String).orEmpty()
-                        @Suppress("UNCHECKED_CAST")
-                        val readBy = (d["readBy"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
-                        if (senderId.isNotBlank() && senderId != currentUserId && !readBy.contains(currentUserId)) {
-                            doc.reference.set(
-                                mapOf("readBy" to FieldValue.arrayUnion(currentUserId)),
-                                SetOptions.merge()
+                            val tsMs = (d["updatedAt"] as? Timestamp)?.toDate()?.time
+                                ?: (d["lastMessageTimestampMs"] as? Number)?.toLong()
+                                ?: 0L
+                            val unreadMap = d["unreadBy"] as? Map<*, *>
+                            val unread = extractUnreadForUser(unreadMap, currentUserId)
+
+                            @Suppress("UNCHECKED_CAST")
+                            val pinnedBy = (d["pinnedBy"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+                            @Suppress("UNCHECKED_CAST")
+                            val mutedBy = (d["mutedBy"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+
+                            val peerUser = usersByUid[peer]
+                            val peerLabel = peerUser?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: peerUser?.username?.trim()?.takeIf { it.isNotEmpty() }?.let { "@$it" }
+                                ?: "Zenix User"
+                            val roomTitle = (d["title"] as? String).orEmpty()
+                                .ifBlank { (d["name"] as? String).orEmpty() }
+                                .ifBlank { peerLabel }
+
+                            ZenixInboxItem(
+                                id = doc.id,
+                                chatId = doc.id,
+                                peerUid = peer,
+                                displayName = roomTitle,
+                                kind = resolvedKind,
+                                lastMessageText = (d["lastMessageText"] as? String).orEmpty(),
+                                lastMessage = (d["lastMessageText"] as? String).orEmpty(),
+                                lastMessageSenderId = (d["lastMessageSenderId"] as? String).orEmpty(),
+                                lastMessageTimestampMs = tsMs,
+                                unreadCount = if (activeChatId == doc.id) 0 else unread,
+                                isPinned = pinnedBy.contains(currentUserId),
+                                isMuted = mutedBy.contains(currentUserId)
                             )
                         }
-                        val tsMs = (d["timestampMs"] as? Number)?.toLong()
-                            ?: (d["createdAt"] as? Timestamp)?.toDate()?.time
-                            ?: 0L
-                        val isReadByPeer = if (senderId == currentUserId) {
-                            peerId.isNotBlank() && readBy.contains(peerId)
-                        } else {
-                            readBy.contains(currentUserId)
-                        }
-                        ZenixMessage(
-                            id = doc.id,
-                            chatId = chatId,
-                            senderId = senderId,
-                            text = (d["text"] as? String).orEmpty(),
-                            imageUrl = (d["imageUrl"] as? String).orEmpty(),
-                            timestampMs = tsMs,
-                            isDelivered = true,
-                            isRead = isReadByPeer
-                        )
+                        inboxList.clear()
+                        inboxList.addAll(items)
                     }
-                    activeMessages.clear()
-                    activeMessages.addAll(msgs)
-                    lastMessageReadByPeer[chatId] = msgs.lastOrNull()?.isRead == true
                 }
+
+            onDispose {
+                usersReg.remove()
+                chatsReg.remove()
             }
-        while (activeChatId == chatId) delay(500L)
-        reg.remove()
+        }
+    }
+
+    DisposableEffect(currentUserId, activeChatId, activePeerUid) {
+        val chatId = activeChatId
+        val peerId = activePeerUid
+        if (chatId == null || peerId == null || currentUserId.isBlank()) {
+            onDispose { }
+        } else {
+            db.collection("chats").document(chatId).set(
+                mapOf("unreadBy.$currentUserId" to 0),
+                SetOptions.merge()
+            )
+
+            val msgReg = db.collection("chats").document(chatId).collection("messages")
+                .orderBy("timestampMs", Query.Direction.ASCENDING)
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null) {
+                        val msgs = snap.documents.map { doc ->
+                            val d = doc.data.orEmpty()
+                            val senderId = (d["senderId"] as? String).orEmpty()
+                            @Suppress("UNCHECKED_CAST")
+                            val readBy = (d["readBy"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+                            if (senderId.isNotBlank() && senderId != currentUserId && !readBy.contains(currentUserId)) {
+                                doc.reference.set(
+                                    mapOf("readBy" to FieldValue.arrayUnion(currentUserId)),
+                                    SetOptions.merge()
+                                )
+                            }
+                            val tsMs = (d["timestampMs"] as? Number)?.toLong()
+                                ?: (d["createdAt"] as? Timestamp)?.toDate()?.time
+                                ?: 0L
+                            val isReadByPeer = if (senderId == currentUserId) {
+                                peerId.isNotBlank() && readBy.contains(peerId)
+                            } else {
+                                readBy.contains(currentUserId)
+                            }
+                            ZenixMessage(
+                                id = doc.id,
+                                chatId = chatId,
+                                senderId = senderId,
+                                text = (d["text"] as? String).orEmpty(),
+                                imageUrl = (d["imageUrl"] as? String).orEmpty(),
+                                timestampMs = tsMs,
+                                isDelivered = true,
+                                isRead = isReadByPeer
+                            )
+                        }
+                        activeMessages.clear()
+                        activeMessages.addAll(msgs)
+                        lastMessageReadByPeer[chatId] = msgs.lastOrNull()?.isRead == true
+                    }
+                }
+
+            onDispose {
+                msgReg.remove()
+            }
+        }
     }
 
     fun openDirectWithPeer(peerId: String) {
@@ -368,7 +380,7 @@ private fun ZenixInboxAndDirectHost(
                 "lastMessageText" to previewLabel,
                 "lastMessageSenderId" to currentUserId,
                 "lastMessageTimestampMs" to (nowMs + capped.size - 1),
-                "unreadBy.$peerId" to FieldValue.increment(capped.size.toLong()),
+                "unreadBy.$peerId" to FieldValue.increment(1),
                 "unreadBy.$currentUserId" to 0,
                 "updatedAt" to FieldValue.serverTimestamp()
             ),
